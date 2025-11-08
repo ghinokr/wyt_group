@@ -1,0 +1,1290 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Watch Your Tongue - 실시간 모음 분석</title>
+    <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+    <script src="https://cdn.jsdelivr.net/npm/heatmap.js@2.0.2/heatmap.min.js"></script>
+    <style>
+      :root {
+        --bg:#f1f5f9; --panel:#ffffff; --ink:#0f172a; --accent:#2563eb; --soft:#60a5fa33;
+      }
+      html,body{height:100%}
+      body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+      #app-container{display:none;}
+      header{
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        align-items: center;
+        padding:1rem 1.25rem;
+        border-bottom:1px solid #e5e7eb;
+        background:#ffffff
+      }
+      h1{font-size:1.1rem;margin:0;font-weight:700}
+      #teacher-room-code-center {
+        text-align: center;
+        font-size: 2rem;
+        font-weight: bold;
+        color: var(--accent);
+      }
+      #session-info { text-align: right; font-size: 0.9rem; color: #64748b; }
+
+      main{display:grid;grid-template-columns:1fr 3fr 1fr;gap:1rem;padding:1rem;height:calc(100vh - 70px)}
+      .card{background:var(--panel);border:1px solid #e5e7eb;border-radius:12px;padding:1rem; overflow-y: auto;}
+      .chart-container { position: relative; }
+      #thumbs-up-feedback {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        font-size: 100px;
+        opacity: 0.8;
+        display: none;
+        pointer-events: none; /* Make it non-interactive */
+      }
+      
+      .controls {
+        display: flex;
+        flex-direction: column;
+        text-align: center;
+        justify-content: space-between; /* Distribute items evenly */
+      }
+      .controls label{display:block;margin:.75rem 0 .25rem; font-weight: 600;}
+      #speaker-type-label, #target-vowel-label {
+        font-size: 1.5rem; /* Increase font size for specific labels */
+      }
+      .controls .row{display:flex;gap:.5rem;align-items:center;margin-top:.5rem; justify-content: center;}
+      button,.btn{background:#2563eb;border:0;color:#fff;padding:.6rem .9rem;border-radius:.6rem;font-weight:600;cursor:pointer}
+      button:hover,.btn:hover{filter:brightness(1.06)}
+      button:disabled,.btn:disabled{opacity:.5;cursor:not-allowed}
+      .stat{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:#f8fafc;padding:.35rem .5rem;border-radius:.5rem;border:1px solid #e5e7eb}
+
+      #chart{width:100%;height:100%}
+      .axis text{fill:#334155;font-size:12px}
+      .axis line,.axis path{stroke:#cbd5e1}
+      .livePoint {fill:#ef4444;stroke:#111827;stroke-width:1.5;}
+      .student-point circle { stroke: #fff; stroke-width: 1.5; opacity: 0.8; }
+      .student-point text { 
+        fill: #000; /* Black color for better contrast */
+        font-size: 12px; 
+        font-weight: bold; 
+        text-anchor: middle; 
+        dy: "-1.2em"; /* Position text above the circle */
+        pointer-events: none; 
+      }
+      .legend{font-size:16px;font-weight:700;fill:#1f2937;pointer-events:none;}
+      .target{stroke-width:2}
+      .pill{padding:.25rem .5rem;border:1px solid #334155;border-radius:.75rem;cursor:pointer; margin-bottom: .25rem; text-align: center;}
+      .pill.active{background:#334155; color: #fff;}
+      #targetVowelWrapper { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+      .all-button-container { grid-column: 1 / -1; }
+      
+      .mode-btn {
+        background: #e2e8f0; /* Light gray background */
+        color: #475569; /* Darker text */
+        border: 1px solid #cbd5e1;
+        padding: .5rem .8rem;
+        border-radius: .5rem;
+        font-weight: 500;
+        cursor: pointer;
+        transition: all 0.2s ease-in-out;
+      }
+      .mode-btn:hover {
+        filter: brightness(1.03);
+        box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+      }
+      .mode-btn.active {
+        background: var(--accent); /* Blue background */
+        color: #fff; /* White text */
+        border-color: var(--accent);
+      }
+      
+      #modeSelection.row {
+        display: flex; /* Ensure it's a flex container */
+        flex-direction: row; /* Arrange buttons in a row */
+        justify-content: center; /* Center buttons horizontally */
+        align-items: flex-end; /* Align buttons to the bottom of the flex container */
+        gap: 0.5rem;
+      }
+      #modeSelection .mode-btn {
+        padding: 1.5rem;
+        font-size: 1.2rem;
+        flex-grow: 1; /* Make buttons share horizontal space */
+      }
+
+      .stylish-mic-button {
+        width: 64px;
+        height: 64px;
+        border-radius: 50%; /* Make it circular */
+        border: 0; /* No border */
+        background: var(--accent); /* Blue background */
+        color: #fff; /* White icon */
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: all 0.2s ease-in-out;
+        box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+      }
+      .stylish-mic-button:hover {
+        filter: brightness(1.06); /* Slightly brighter on hover */
+        box-shadow: 0 6px 8px rgba(0, 0, 0, 0.15);
+      }
+      .stylish-mic-button.recording {
+        background: #ef4444; /* Red background when recording */
+        border-color: #ef4444;
+        color: #fff;
+      }
+      .stylish-mic-button.recording:hover {
+        background: #dc2626; /* Darker red on hover when recording */
+        border-color: #dc2626;
+      }
+
+      /* Spectrogram */
+      #spectrogram {
+        width: 100%;
+        height: 100px;
+        background: #2d3748;
+        border-radius: .5rem;
+        margin-top: 1rem;
+      }
+
+      /* Right Panel Split */
+      #right-panel-card {
+        display: flex;
+        flex-direction: column;
+        padding: 0;
+      }
+      #student-feedback-content, #heatmap-result-container, #student-list-container {
+        padding: 1rem;
+      }
+      #student-feedback-content, #heatmap-result-container {
+        flex: 1;
+        min-height: 0;
+      }
+      #heatmap-result-container {
+        border-top: 1px solid #e5e7eb;
+
+        background-size: contain;
+        background-repeat: no-repeat;
+        background-position: center left; /* Position towards the microphone button side */
+        flex: 1; /* Take available vertical space */
+        position: relative; /* For child positioning */
+      }
+      #heatmap-canvas-wrapper {
+        position: absolute;
+        width: 29.5%;
+        height: 29.5%;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%); /* Center horizontally, move down by half its height (effectively centering it) */
+        background-color: transparent; /* Ensure wrapper is transparent */
+        border: 2px solid rgba(0, 0, 0, 0.5); /* Add a border to show the heatmap area */
+      }
+      #heatmap-canvas-wrapper .heatmap-canvas {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background-color: transparent; /* Ensure canvas is transparent */
+      }
+
+      /* Lobby Styles */
+      #lobby { max-width: 600px; margin: 4rem auto; padding: 2rem; background: var(--panel); border-radius: 12px; text-align: center; }
+      .accordion-item { border-bottom: 1px solid #e5e7eb; }
+      .accordion-item:last-child { border-bottom: none; }
+      .accordion-header {
+        background-color: #fecaca; /* Light red background */
+        color: var(--ink);
+        cursor: pointer;
+        padding: 1rem 1.5rem; /* Reduced vertical padding */
+        width: 100%;
+        border: none;
+        text-align: center; /* Center align header text */
+        outline: none;
+        font-size: 1.2rem;
+        font-weight: 600;
+        transition: background-color 0.2s ease-in-out;
+        display: flex; /* Use flexbox for icon alignment */
+        justify-content: center; /* Center text */
+        align-items: center;
+        position: relative; /* For icon positioning */
+      }
+      .accordion-header::after {
+        content: '\25B6'; /* Right-pointing triangle */
+        font-size: 0.8rem;
+        position: absolute;
+        right: 1.5rem;
+        transition: transform 0.2s ease-in-out;
+      }
+      .accordion-header.active::after {
+        transform: rotate(90deg);
+      }
+      .accordion-header:hover { background-color: #fca5a5; } /* Darker red on hover */
+      .accordion-header.active { background-color: #fca5a5; } /* Darker red when active */
+      .accordion-content {
+        padding: 0 1.5rem 1.5rem;
+        background-color: white;
+        display: none;
+        overflow: hidden;
+      }
+      .form-section input { font-size: 1rem; padding: .6rem; border-radius: .5rem; border: 1px solid #cbd5e1; width: calc(100% - 1.5rem); margin-bottom: .5rem; }
+      .form-group-center { text-align: center; margin-bottom: 1rem; display: flex; justify-content: center; gap: .5rem; flex-wrap: nowrap; align-items: center; }
+      .form-group-center .pill {
+        background-color: #bfd7ff; /* Light blue background */
+        color: var(--ink);
+        flex-grow: 1;
+        cursor: pointer;
+        padding: .5rem .8rem;
+        border-radius: .5rem;
+        font-weight: bold; /* Bold text */
+        border: 1px solid #bfd7ff;
+      }
+      .form-group-center.age-group .pill {
+        background-color: #d1fae5; /* Light green for age group */
+        border-color: #d1fae5;
+      }
+      .form-group-center .pill.active {
+        background-color: var(--accent); /* Accent blue for active */
+        color: white;
+        border-color: var(--accent);
+      }
+      #student-form .form-group-center:first-of-type .pill { flex-grow: 2; }
+      .consent-label { font-size: 1.1rem; display: inline-block; vertical-align: middle; }
+      #data-consent { transform: scale(1.5); vertical-align: middle; margin-right: 0.5rem; }
+
+
+      /* Student List */
+      .student-list-item {
+        display: flex;
+        align-items: center;
+        justify-content: center; /* Center content horizontally */
+        padding: 0.5rem;
+        border-bottom: 1px solid #eee;
+      }
+      .student-list-item span {
+        font-size: 1.5rem; /* Increase font size */
+        font-weight: bold;
+      }
+      .student-list-item:last-child {
+        border-bottom: none;
+      }
+      .student-color-dot {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        margin-right: 10px;
+      }
+    </style>
+</head>
+<body>
+
+<div id="lobby">
+    <div class="accordion-item">
+        <button class="accordion-header active">역할 선택</button>
+        <div class="accordion-content" style="display: block;">
+            <div class="role-selection" style="padding-top: 1rem;">
+                <button id="teacher-btn" class="btn">교사</button>
+                <button id="student-btn" class="btn">학생</button>
+            </div>
+            <div id="teacher-form" style="display:none; margin-top: 1rem;">
+                <h4>교실 만들기</h4>
+                <button id="create-room-btn" class="btn">새 교실 생성</button>
+                <div id="room-info" style="display:none; margin-top: 1rem;">
+                    <p>학생들에게 아래 코드를 공유하세요:</p>
+                    <h3 id="room-id-display" style="background:#eee; padding:.5rem; border-radius:.5rem"></h3>
+                    <button id="teacher-start-btn" class="btn">수업 시작</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="student-info-section" class="accordion-item" style="display:none;">
+        <button class="accordion-header">정보 제공 동의</button>
+        <div class="accordion-content">
+            <div class="form-group-center" style="padding-top: 1rem;">
+                <span class="pill gender-pill" data-value="male">남성</span>
+                <span class="pill gender-pill" data-value="female">여성</span>
+            </div>
+            <div class="form-group-center age-group">
+                <span class="pill age-pill" data-value="elementary">초등학생</span>
+                <span class="pill age-pill" data-value="middle-high">중고등학생</span>
+                <span class="pill age-pill" data-value="adult">성인</span>
+            </div>
+            <div class="form-group-center">
+                <input type="checkbox" id="data-consent">
+                <label for="data-consent" class="consent-label">음성 정보를 제공하는 데 동의합니다.</label>
+            </div>
+        </div>
+    </div>
+
+    <div id="student-join-section" class="accordion-item" style="display:none;">
+        <button class="accordion-header">교실 참여하기</button>
+        <div class="accordion-content">
+            <div class="form-section" style="border-top: none; margin-top: 0; padding-top: 1rem;">
+                <input type="text" id="room-id-input" placeholder="교실 코드를 입력하세요">
+                <input type="text" id="student-id-input" placeholder="이름 (또는 ID)을 입력하세요">
+                <button id="join-room-btn" class="btn">참여하기</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="app-container">
+    <header>
+        <h1>Watch Your Tongue</h1>
+        <div id="teacher-room-code-center"></div>
+        <div id="session-info"></div>
+    </header>
+
+    <main>
+      <section class="card controls">
+        <h2 style="margin-top:0" id="mic-analysis-title">마이크 & 분석</h2>
+        <div class="row" style="justify-content:center" id="mic-button-container">
+          <button id="controlButton" class="stylish-mic-button" title="Start/Stop">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10a7 7 0 0 1-14 0"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+          </button>
+        </div>
+        <div id="student-controls">
+            <label>현재 추정</label>
+            <div class="row">
+                <div id="results" class="stat">F1: - Hz, F2: - Hz</div>
+            </div>
+            <canvas id="spectrogram"></canvas>
+        </div>
+        
+        <div id="modeSelection" class="row" style="margin-bottom: 1rem;">
+            <button id="liveModeBtn" class="btn mode-btn">실전 모드</button>
+            <button id="practiceModeBtn" class="btn mode-btn">연습 모드</button>
+        </div>
+        <label id="speaker-type-label" for="speakerType">화자 선택</label>
+        <div id="speakerType" class="row" style="gap:.4rem;flex-wrap:wrap"></div>
+
+        <label for="targetVowelWrapper" id="target-vowel-label">연습 대상(모음 선택)</label>
+        <div id="targetVowelWrapper" style="align-items: flex-start;">
+            <div id="all-button-container" class="all-button-container"></div>
+            <div id="en-vowels" style="display: flex; flex-direction: column;"></div>
+            <div id="ko-vowels" style="display: flex; flex-direction: column;"></div>
+        </div>
+      </section>
+
+      <section class="card chart-container">
+        <svg id="chart" viewBox="0 0 900 640" preserveAspectRatio="xMidYMid meet"></svg>
+        <div id="thumbs-up-feedback">👍</div>
+      </section>
+
+      <section id="right-panel-card" class="card">
+          <div id="student-list-container">
+             <h2 id="student-list-title" style="margin-top:0">참여 학생 목록</h2>
+             <div id="student-list-items"></div>
+          </div>
+          <div id="student-feedback-content">
+            <h2 style="margin-top:0">AI 피드백</h2>
+            <div id="feedback-initial-message">연습할 모음을 하나 선택하세요.</div>
+            <div class="feedback-section">
+                <h4>혀의 위치 (F2)</h4>
+                <div id="feedback-f2" class="feedback-content"></div>
+            </div>
+            <div class="feedback-section">
+                <h4>턱과 입 벌림 (F1)</h4>
+                <div id="feedback-f1" class="feedback-content"></div>
+            </div>
+          </div>
+          <div id="heatmap-result-container"></div>
+      </section>
+    </main>
+</div>
+
+<script>
+    // --- Global State ---
+    let userRole = '';
+    let userId = '';
+    let roomId = '';
+    let userGender = '';
+    let userAgeGroup = '';
+    let socket;
+
+    let isRecording = false;
+    let audioContext, mic, micStream, scriptProcessor, analyser, spectrogramFrameId;
+    let selectedTargets = [];
+    let currentSpeakerGroup = '성인 남자';
+    let emaF1 = 0, emaF2 = 0;
+    const SMOOTHING_ALPHA = 0.4;
+    let sessionPoints = [];
+    let currentMode = 'practice'; // Default mode is practice
+    let inTargetTimer = null;
+    let isInsideTarget = false;
+
+    // --- DOM Elements ---
+    const lobbyEl = document.getElementById('lobby');
+    const appContainerEl = document.getElementById('app-container');
+    const teacherBtn = document.getElementById('teacher-btn');
+    const studentBtn = document.getElementById('student-btn');
+    const teacherForm = document.getElementById('teacher-form');
+    const studentForm = document.getElementById('student-form');
+    const createRoomBtn = document.getElementById('create-room-btn');
+    const roomInfoEl = document.getElementById('room-info');
+    const roomIdDisplay = document.getElementById('room-id-display');
+    const teacherStartBtn = document.getElementById('teacher-start-btn');
+    const roomIdInput = document.getElementById('room-id-input');
+    const studentIdInput = document.getElementById('student-id-input');
+    const joinRoomBtn = document.getElementById('join-room-btn');
+    
+    const controlButton = document.getElementById('controlButton');
+    const resultsDiv = document.getElementById('results');
+    const spectrogramCanvas = document.getElementById('spectrogram');
+    const speakerTypeEl = document.getElementById('speakerType');
+    const enVowelsEl = document.getElementById('en-vowels');
+    const koVowelsEl = document.getElementById('ko-vowels');
+    const feedbackF1El = document.getElementById('feedback-f1');
+    const feedbackF2El = document.getElementById('feedback-f2');
+    const allButtonContainerEl = document.getElementById('all-button-container');
+    const liveModeBtn = document.getElementById('liveModeBtn');
+    const practiceModeBtn = document.getElementById('practiceModeBtn');
+    let svg;
+
+    const VOWEL_TARGETS = JSON.parse('{{ vowel_targets_json | safe }}');
+
+    // --- Lobby Logic ---
+    const accordionHeaders = document.querySelectorAll('.accordion-header');
+
+    accordionHeaders.forEach(header => {
+        header.addEventListener('click', () => {
+            header.classList.toggle('active');
+            const accordionContent = header.nextElementSibling;
+            if (header.classList.contains('active')) {
+                accordionContent.style.display = 'block';
+            } else {
+                accordionContent.style.display = 'none';
+            }
+        });
+    });
+
+    teacherBtn.onclick = () => {
+        userRole = 'teacher';
+        console.log('DEBUG: Role selected: ' + userRole);
+        teacherForm.style.display = 'block';
+        document.getElementById('student-info-section').style.display = 'none';
+        document.getElementById('student-join-section').style.display = 'none';
+    };
+
+    studentBtn.onclick = () => {
+        userRole = 'student';
+        console.log('DEBUG: Role selected: ' + userRole);
+        teacherForm.style.display = 'none';
+        document.getElementById('student-info-section').style.display = 'block';
+        document.getElementById('student-join-section').style.display = 'block';
+
+        // Open the next accordion item automatically
+        const infoSectionHeader = document.getElementById('student-info-section').querySelector('.accordion-header');
+        if (infoSectionHeader) {
+            infoSectionHeader.click();
+        }
+
+        document.querySelectorAll('.gender-pill').forEach(pill => {
+            pill.addEventListener('click', () => {
+                if (pill.classList.contains('active')) {
+                    pill.classList.remove('active');
+                } else {
+                    document.querySelectorAll('.gender-pill').forEach(p => p.classList.remove('active'));
+                    pill.classList.add('active');
+                }
+            });
+        });
+
+        document.querySelectorAll('.age-pill').forEach(pill => {
+            pill.addEventListener('click', () => {
+                if (pill.classList.contains('active')) {
+                    pill.classList.remove('active');
+                } else {
+                    document.querySelectorAll('.age-pill').forEach(p => p.classList.remove('active'));
+                    pill.classList.add('active');
+                }
+            });
+        });
+    };
+
+    createRoomBtn.onclick = () => {
+        roomId = Math.floor(100000 + Math.random() * 900000).toString();
+        roomIdDisplay.textContent = roomId;
+        roomInfoEl.style.display = 'block';
+    };
+    
+    teacherStartBtn.onclick = () => {
+        userId = '교사';
+        console.log('DEBUG: Teacher start button clicked. Calling initializeApp().');
+        initializeApp();
+    };
+
+    joinRoomBtn.onclick = () => {
+        const genderPill = document.querySelector('.gender-pill.active');
+        const ageGroupPill = document.querySelector('.age-pill.active');
+        const consent = document.getElementById('data-consent');
+        roomId = roomIdInput.value.trim();
+        userId = studentIdInput.value.trim();
+
+        if (!genderPill) {
+            alert('성별을 선택하세요.');
+            return;
+        }
+
+        if (!ageGroupPill) {
+            alert('나이대를 선택하세요.');
+            return;
+        }
+
+        if (!consent.checked) {
+            alert('음성 정보 제공에 동의해야 합니다.');
+            return;
+        }
+
+        if (!roomId || !userId) {
+            alert('교실 코드와 이름을 모두 입력하세요.');
+            return;
+        }
+
+        userGender = genderPill.dataset.value;
+        userAgeGroup = ageGroupPill.dataset.value;
+
+        console.log('Gender:', userGender);
+        console.log('Age Group:', userAgeGroup);
+        console.log('DEBUG: Student join button clicked. Calling initializeApp().');
+        initializeApp();
+    };
+
+    // --- App Initialization ---
+    function initializeApp() {
+        console.log('DEBUG: initializeApp() called. Current userRole: ' + userRole);
+        lobbyEl.style.display = 'none';
+        appContainerEl.style.display = 'block';
+
+        const sessionInfoEl = document.getElementById('session-info');
+        sessionInfoEl.innerHTML = `<b>User:</b> ${userId}`;
+        svg = d3.select('#chart');
+
+        if (userRole === 'teacher') {
+            console.log('DEBUG: Executing TEACHER UI configuration.');
+            
+            document.getElementById('teacher-room-code-center').textContent = `Room Code: ${roomId}`;
+            
+            const studentControls = document.getElementById('student-controls');
+            if(studentControls) studentControls.style.display = 'none';
+
+            const micTitle = document.getElementById('mic-analysis-title');
+            if(micTitle) micTitle.style.display = 'none';
+
+            const micContainer = document.getElementById('mic-button-container');
+            if(micContainer) micContainer.style.display = 'none';
+
+            document.getElementById('target-vowel-label').textContent = '모든 학생에게 보낼 모음 선택';
+
+            const feedbackContent = document.getElementById('student-feedback-content');
+            if(feedbackContent) feedbackContent.style.display = 'none';
+
+            const heatmapContainer = document.getElementById('heatmap-result-container');
+            if(heatmapContainer) heatmapContainer.style.display = 'none';
+
+            const studentList = document.getElementById('student-list-container');
+            if(studentList) studentList.style.display = 'block';
+
+            // Add reset button
+            const resetButton = document.createElement('button');
+            resetButton.id = 'reset-vowel-btn';
+            resetButton.className = 'btn';
+            resetButton.textContent = '모음 기본값 설정';
+            resetButton.style.marginLeft = '1rem';
+            resetButton.style.display = 'none'; // Initially hidden
+            sessionInfoEl.appendChild(resetButton);
+
+            resetButton.onclick = () => {
+                if (selectedTargets.length === 1) {
+                    const currentTarget = selectedTargets[0];
+                    const originalTargetData = VOWEL_TARGETS[currentTarget.lang][currentSpeakerGroup][currentTarget.vowel];
+
+                    const resetTarget = { vowel: currentTarget.vowel, ...originalTargetData, lang: currentTarget.lang };
+                    selectedTargets = [resetTarget];
+                    renderTargets();
+
+                    // Send the reset position to students
+                    if (socket && socket.readyState === WebSocket.OPEN) {
+                        const command = { action: 'set_target', vowel: resetTarget.vowel, lang: resetTarget.lang, speakerGroup: currentSpeakerGroup };
+                        socket.send(JSON.stringify(command));
+                    }
+                }
+            };
+
+        } else { // Configure Student UI
+             console.log('DEBUG: Executing STUDENT UI configuration.');
+             document.getElementById('all-button-container').style.display = 'none';
+             document.getElementById('student-list-container').style.display = 'none';
+             document.getElementById('right-panel-card').style.display = 'flex';
+             document.getElementById('modeSelection').style.display = 'none'; // Hide mode selection for students
+
+             // Set background image with cache buster to ensure it's always fresh
+             const heatmapContainer = document.getElementById('heatmap-result-container');
+             const imageUrl = '/static/image/in_the_mouth.jpg';
+             heatmapContainer.style.backgroundImage = `url(${imageUrl}?t=${new Date().getTime()})`;
+        }
+
+        setupWebSocket();
+        initializeChart();
+        buildSpeakerSelector();
+        buildTargetSelector();
+        renderTargets();
+        updateModeUI(); // Call to set initial mode UI
+    }
+
+    // --- WebSocket Logic ---
+    function setupWebSocket() {
+        const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        let url = `${wsProtocol}//${window.location.host}/ws/${roomId}/${userRole}/${userId}?speaker_type=${encodeURIComponent(currentSpeakerGroup)}`;
+        if (userRole === 'student') {
+            url += `&gender=${encodeURIComponent(userGender)}&age_group=${encodeURIComponent(userAgeGroup)}`;
+        }
+        socket = new WebSocket(url);
+
+        socket.onopen = () => console.log(`WebSocket connection established for ${userRole} ${userId} in room ${roomId}.`);
+        socket.onclose = () => console.log("WebSocket connection closed.");
+        socket.onerror = (error) => console.error("WebSocket Error: ", error);
+
+        socket.onmessage = (event) => {
+            const data = JSON.parse(event.data);
+            if (userRole === 'teacher') {
+                handleTeacherMessage(data);
+            } else {
+                handleStudentMessage(data);
+            }
+        };
+    }
+
+    let studentData = {};
+    function handleTeacherMessage(data) {
+        const { action, student_id } = data;
+
+        if (action === 'student_joined' && !studentData[student_id]) {
+            studentData[student_id] = { id: student_id, f1: 0, f2: 0, cumulativeScore: 0 };
+        } else if (action === 'student_left') {
+            delete studentData[student_id];
+        } else if (action === 'student_data') {
+            if (studentData[student_id]) {
+                studentData[student_id].f1 = data.f1_server;
+                studentData[student_id].f2 = data.f2_server;
+                if (currentMode === 'live' && selectedTargets.length === 1) {
+                    const target = selectedTargets[0];
+                    const distance = Math.sqrt(Math.pow(data.f1_server - target.F1, 2) + Math.pow(data.f2_server - target.F2, 2));
+                    
+                    const f1_radius = (target.F1_max - target.F1_min) / 2;
+                    const f2_radius = (target.F2_max - target.F2_min) / 2;
+                    const scoreThreshold = 5 * ((f1_radius + f2_radius) / 2);
+
+                    if (distance < scoreThreshold) {
+                        const scoreIncrement = 1000 / (distance + 1);
+                        studentData[student_id].cumulativeScore += scoreIncrement;
+                    }
+                }
+            }
+        } else if (action === 'existing_students') {
+            data.students.forEach(s => {
+                if (!studentData[s.id]) {
+                    studentData[s.id] = { id: s.id, f1: 0, f2: 0, cumulativeScore: 0 };
+                }
+            });
+        }
+        updateStudentPoints(Object.values(studentData)); // Draw points on the chart
+
+        if (currentMode === 'live' && selectedTargets.length === 1) {
+            const rankedStudents = Object.values(studentData)
+                .sort((a, b) => b.cumulativeScore - a.cumulativeScore); // Sort by score descending
+            updateStudentListView(rankedStudents);
+        } else {
+            updateStudentListView(Object.values(studentData));
+        }
+    }
+
+    function updateStudentListView(students) {
+        const container = document.getElementById('student-list-items');
+        container.innerHTML = ''; // Clear previous list
+        students.forEach((student, index) => {
+            const item = document.createElement('div');
+            item.className = 'student-list-item';
+            
+            const colorDot = document.createElement('div');
+            colorDot.className = 'student-color-dot';
+            colorDot.style.backgroundColor = colorScale(student.id);
+
+            const name = document.createElement('span');
+            
+            if (currentMode === 'live') {
+                // In live mode, show rank, name, and score
+                name.textContent = `${index + 1}. ${student.id} (${Math.round(student.cumulativeScore)})`;
+            } else {
+                // In practice mode, just show name
+                name.textContent = student.id;
+            }
+
+            item.appendChild(colorDot);
+            item.appendChild(name);
+            container.appendChild(item);
+        });
+    }
+
+    function handleStudentMessage(data) {
+       console.log('DEBUG: Student received message:', data);
+       if (data.action === 'set_target') {
+            const targetInfo = VOWEL_TARGETS[data.lang][data.speakerGroup][data.vowel];
+            if (targetInfo) {
+                const newTarget = { vowel: data.vowel, ...targetInfo, lang: data.lang };
+                selectedTargets = [newTarget];
+                renderTargets();
+                buildTargetSelector(); // To update active pill
+                document.getElementById('targetVowelWrapper').style.pointerEvents = 'none';
+                document.getElementById('targetVowelWrapper').style.opacity = '0.5';
+            }
+        } else if (data.action === 'drag_target') {
+            if (selectedTargets.length === 1 && selectedTargets[0].vowel === data.vowel) {
+                const target = selectedTargets[0];
+                target.F1 = data.F1;
+                target.F2 = data.F2;
+                renderTargets(); // Re-render with new center
+            }
+        } else if (data.action === 'set_speaker_group') { // Handle speaker group update from teacher
+            currentSpeakerGroup = data.speakerGroup;
+            buildSpeakerSelector(); // Rebuild speaker selector to show active group
+            updateAxes(); // Update chart axes based on new speaker group
+            renderTargets(); // Re-render targets if any are selected
+        } else if (data.action === 'set_mode') { // Handle mode update from teacher
+            currentMode = data.mode;
+            updateModeUI(); // Update student's UI based on new mode
+            resetStudentSettings(); // Reset student settings on mode change
+        } else {
+            console.log('DEBUG: Student processing formant data:', data.f1_server, data.f2_server);
+            resultsDiv.innerHTML = `F1: <span style=\"color:var(--accent)\">${data.f1_server.toFixed(0)}</span> Hz, F2: <span style=\"color:var(--accent)\">${data.f2_server.toFixed(0)}</span> Hz`;
+            updateLivePoint(data.f1_server, data.f2_server);
+            console.log('DEBUG: livePoint display style after update:', livePoint.style.display);
+            updateAIFeedback(data.f1_server, data.f2_server);
+            if(isRecording && data.f1_server > 0 && data.f2_server > 0) {
+                sessionPoints.push({ f1: data.f1_server, f2: data.f2_server, value: 5 });
+            }
+        }
+    }
+
+    // --- D3 Chart Logic ---
+    let g, x, y, xAxis, yAxis, xAxisGroup, yAxisGroup, enGroup, koGroup, livePoint, studentPointsGroup, colorScale;
+    const W = 900, H = 640, M = {t:20, r:30, b:40, l:50};
+    const plotW = W - M.l - M.r, plotH = H - M.t - M.b;
+
+    function initializeChart() {
+      svg.selectAll("*").remove(); // Clear previous chart elements if any
+      g = svg.append('g').attr('transform', `translate(${M.l},${M.t})`);
+      x = d3.scaleLinear().range([0, plotW]);
+      y = d3.scaleLinear().range([plotH, 0]);
+      xAxis = d3.axisBottom(x).ticks(10).tickFormat(d3.format('.0f'));
+      yAxis = d3.axisLeft(y).ticks(10).tickFormat(d3.format('.0f'));
+      xAxisGroup = g.append('g').attr('transform', `translate(0,${plotH})`).attr('class','axis x-axis');
+      yAxisGroup = g.append('g').attr('class','axis y-axis');
+      enGroup = g.append('g').attr('class','targets-en');
+      koGroup = g.append('g').attr('class','targets-ko');
+      studentPointsGroup = g.append('g').attr('class', 'student-points-group');
+      livePoint = g.append('circle').attr('class','livePoint').attr('r',10).style('display','none');
+      colorScale = d3.scaleOrdinal(d3.schemeCategory10);
+
+      xAxisGroup.append('text').attr('x', plotW-5).attr('y', 32).attr('text-anchor','end').attr('fill','#334155').text('F2 (Hz)');
+      yAxisGroup.append('text').attr('x', 0).attr('y', -8).attr('text-anchor','start').attr('fill','#334155').text('F1 (Hz)');
+      updateAxes();
+    }
+
+     function updateAxes() {
+        const enVowels = VOWEL_TARGETS.English[currentSpeakerGroup];
+        const koVowels = VOWEL_TARGETS.Korean[currentSpeakerGroup];
+        const allTargetsForGroup = [...Object.values(enVowels), ...Object.values(koVowels)];
+        if (allTargetsForGroup.length === 0) return;
+        const f1Min = d3.min(allTargetsForGroup, d => d.F1_min) - 100, f1Max = d3.max(allTargetsForGroup, d => d.F1_max) + 100;
+        const f2Min = d3.min(allTargetsForGroup, d => d.F2_min) - 100, f2Max = d3.max(allTargetsForGroup, d => d.F2_max) + 100;
+        x.domain([f2Max, f2Min]); y.domain([f1Max, f1Min]);
+        xAxisGroup.transition().duration(500).call(xAxis);
+        yAxisGroup.transition().duration(500).call(yAxis);
+    }
+
+    function renderTargets(){
+        if (!g) return; // Guard against rendering before init
+        const render = (group, data, color, stroke) => {
+            const ellipses = group.selectAll('ellipse').data(data, d => d.vowel);
+            ellipses.exit().transition().duration(500).attr('rx', 0).attr('ry', 0).remove();
+            
+            const mergedEllipses = ellipses.enter().append('ellipse').attr('class','target').merge(ellipses)
+                .transition().duration(200)
+                .attr('fill', color).attr('stroke', stroke)
+                .attr('cx', d => x(d.F2)).attr('cy', d => y(d.F1))
+                .attr('rx', d => Math.abs(x(d.F2_max) - x(d.F2_min)) / 2)
+                .attr('ry', d => Math.abs(y(d.F1_max) - y(d.F1_min)) / 2);
+
+            // Add drag behavior only for teacher in live mode
+            if (userRole === 'teacher' && currentMode === 'live') {
+                const drag = d3.drag()
+                    .on('start', dragstarted)
+                    .on('drag', dragged)
+                    .on('end', dragended);
+                
+                group.selectAll('ellipse').call(drag).style('cursor', 'move');
+            } else {
+                group.selectAll('ellipse').on('.drag', null).style('cursor', 'default');
+            }
+
+            const texts = group.selectAll('text.legend').data(data, d => d.vowel);
+            texts.exit().transition().duration(500).style('opacity', 0).remove();
+            texts.enter().append('text').attr('class','legend').attr('text-anchor','middle').merge(texts)
+                .transition().duration(200)
+                .attr('x', d => x(d.F2)).attr('y', d => y(d.F1) + 6).text(d => d.vowel);
+        }
+        render(enGroup, selectedTargets.filter(t => t.lang === 'English'), '#fca5a533', '#ef4444');
+        render(koGroup, selectedTargets.filter(t => t.lang === 'Korean'), '#93c5fd33', '#3b82f6');
+    }
+
+    function dragstarted(event, d) {
+        if (userRole !== 'teacher' || currentMode !== 'live') return;
+        d3.select(this).raise().attr("stroke", "black").attr("stroke-width", 3);
+    }
+
+    function dragged(event, d) {
+        if (userRole !== 'teacher' || currentMode !== 'live') return;
+        const newF2 = x.invert(event.x);
+        const newF1 = y.invert(event.y);
+
+        // Update the data object's center
+        d.F1 = newF1;
+        d.F2 = newF2;
+
+        // Move the ellipse and its text
+        d3.select(this).attr("cx", x(newF2)).attr("cy", y(newF1));
+        g.selectAll('.legend').filter(t => t && t.vowel === d.vowel)
+            .attr('x', x(newF2)).attr('y', y(newF1) + 6);
+
+        // Send update via WebSocket
+        if (socket && socket.readyState === WebSocket.OPEN) {
+            const command = {
+                action: 'drag_target',
+                vowel: d.vowel,
+                F1: newF1,
+                F2: newF2
+            };
+            socket.send(JSON.stringify(command));
+        }
+    }
+
+    function dragended(event, d) {
+        if (userRole !== 'teacher' || currentMode !== 'live') return;
+        d3.select(this).attr("stroke", d.lang === 'English' ? '#ef4444' : '#3b82f6').attr("stroke-width", 2);
+    }
+
+    function buildSpeakerSelector() {
+        speakerTypeEl.innerHTML = '';
+        Object.keys(VOWEL_TARGETS.English).forEach(group => {
+            const btn = document.createElement('span');
+            btn.className = 'pill';
+            btn.textContent = group;
+            if (group === currentSpeakerGroup) btn.classList.add('active');
+            btn.onclick = () => {
+                if (userRole === 'teacher') {
+                    currentSpeakerGroup = group;
+                    // Send speaker group update to server first
+                    if (socket && socket.readyState === WebSocket.OPEN) {
+                        const command = { action: 'set_speaker_group', speakerGroup: currentSpeakerGroup };
+                        socket.send(JSON.stringify(command));
+                    }
+                    // Then update teacher's own UI
+                    buildSpeakerSelector(); // To update active pill for teacher
+                    updateAxes(); // Update chart axes for teacher
+                    renderTargets(); // Re-render targets for teacher
+                } else if (userRole === 'student' && currentMode === 'practice') {
+                    currentSpeakerGroup = group;
+                    buildSpeakerSelector(); // To update active pill for student
+                    updateAxes(); // Update chart axes for student
+                    renderTargets(); // Re-render targets for student
+                }
+            };
+            speakerTypeEl.appendChild(btn);
+        });
+    }
+
+    function buildTargetSelector() {
+        enVowelsEl.innerHTML = ''; koVowelsEl.innerHTML = ''; allButtonContainerEl.innerHTML = '';
+        const enVowels = VOWEL_TARGETS.English[currentSpeakerGroup] || {};
+        const koVowels = VOWEL_TARGETS.Korean[currentSpeakerGroup] || {};
+        
+        Object.entries(enVowels).forEach(([v, d]) => enVowelsEl.appendChild(createVowelButton({ vowel: v, ...d, lang: 'English' })));
+        Object.entries(koVowels).forEach(([v, d]) => koVowelsEl.appendChild(createVowelButton({ vowel: v, ...d, lang: 'Korean' })));
+    }
+    
+    function createVowelButton(targetData) {
+        const btn = document.createElement('span');
+        btn.className = 'pill'; btn.textContent = targetData.vowel;
+        if (selectedTargets.some(t => t.vowel === targetData.vowel)) btn.classList.add('active');
+
+        btn.onclick = () => {
+            // Reset thumbs-up feedback on new selection
+            clearTimeout(inTargetTimer);
+            document.getElementById('thumbs-up-feedback').style.display = 'none';
+            isInsideTarget = false;
+
+            if (userRole === 'teacher') {
+                if (socket && socket.readyState === WebSocket.OPEN) {
+                    const command = { action: 'set_target', vowel: targetData.vowel, lang: targetData.lang, speakerGroup: currentSpeakerGroup };
+                    socket.send(JSON.stringify(command));
+                }
+                selectedTargets = [targetData];
+                if (currentMode === 'live') {
+                    document.getElementById('reset-vowel-btn').style.display = 'inline-block';
+                }
+            } else {
+                 const findIndex = selectedTargets.findIndex(t => t.vowel === targetData.vowel);
+                 if (findIndex > -1) selectedTargets.splice(findIndex, 1);
+                 else selectedTargets.push(targetData);
+            }
+            buildTargetSelector();
+            renderTargets();
+        };
+        return btn;
+    }
+    
+    function updateLivePoint(f1, f2) {
+        if (!livePoint) {
+            livePoint = svg.append('circle')
+                .attr('id', 'live-point')
+                .attr('r', 6)
+                .attr('fill', 'red')
+                .style('stroke', '#fff')
+                .style('stroke-width', 2)
+                .style('display', 'none');
+        }
+
+        const [f2_max_chart, f2_min_chart] = x.domain();
+        const [f1_max_chart, f1_min_chart] = y.domain();
+
+        // Check if the point is within the chart's domain
+        if (f1 >= f1_min_chart && f1 <= f1_max_chart && f2 >= f2_min_chart && f2 <= f2_max_chart) {
+            livePoint
+                .attr('cx', x(f2))
+                .attr('cy', y(f1))
+                .style('display', 'block');
+        } else {
+            livePoint.style('display', 'none');
+        }
+
+        // Thumbs-up logic
+        const thumbsUpEl = document.getElementById('thumbs-up-feedback');
+        if (userRole === 'student' && selectedTargets.length === 1) {
+            const target = selectedTargets[0];
+            const isCurrentlyInside = (f1 >= target.F1_min && f1 <= target.F1_max && f2 >= target.F2_min && f2 <= target.F2_max);
+
+            if (isCurrentlyInside && !isInsideTarget) {
+                // Point just entered the target
+                isInsideTarget = true;
+                clearTimeout(inTargetTimer); // Clear any previous timer
+                inTargetTimer = setTimeout(() => {
+                    thumbsUpEl.style.display = 'block';
+                    // Hide it after a moment
+                    setTimeout(() => {
+                        thumbsUpEl.style.display = 'none';
+                    }, 2000);
+                }, 2000);
+            } else if (!isCurrentlyInside && isInsideTarget) {
+                // Point just exited the target
+                isInsideTarget = false;
+                clearTimeout(inTargetTimer);
+                thumbsUpEl.style.display = 'none';
+            }
+        }
+    }
+
+    function updateStudentPoints(data) {
+        if (!studentPointsGroup) return;
+        const studentGroups = studentPointsGroup.selectAll('.student-point').data(data, d => d.id);
+
+        // Handle exiting students
+        studentGroups.exit().transition().duration(500).style('opacity', 0).remove();
+
+        // Handle new students
+        const groupEnter = studentGroups.enter()
+            .append('g')
+            .attr('class', 'student-point')
+            .style('opacity', 0);
+
+        groupEnter.append('circle')
+            .attr('r', 15) // Increased radius as requested
+            .style('fill', d => colorScale(d.id)); // Use consistent color scale
+
+        groupEnter.append('text')
+            .text(d => d.id);
+
+        groupEnter.append('text')
+            .text(d => d.id);
+
+        // Merge entering and updating groups
+        const mergedGroups = studentGroups.merge(groupEnter);
+
+        // Update positions and opacity for all students
+        mergedGroups.transition().duration(200)
+            .style('opacity', d => (d.f1 && d.f2) ? 1 : 0)
+            .attr('transform', d => {
+                // Also apply the same boundary check as the live point
+                const [f2_max, f2_min] = x.domain();
+                const [f1_max, f1_min] = y.domain();
+                if (d.f1 >= f1_min && d.f1 <= f1_max && d.f2 >= f2_min && d.f2 <= f2_max) {
+                    return `translate(${x(d.f2)}, ${y(d.f1)})`;
+                }
+                return 'translate(-100, -100)'; // Hide if out of bounds
+            });
+    }
+
+    function updateAIFeedback(f1, f2) {
+        if (userRole === 'teacher' || selectedTargets.length !== 1) {
+            feedbackF1El.innerHTML = ""; feedbackF2El.innerHTML = "";
+            return;
+        }
+        const target = selectedTargets[0];
+        const deltaF1 = f1 - target.F1, deltaF2 = f2 - target.F2, f1Threshold = 40, f2Threshold = 80;
+        const degree = (delta, threshold) => Math.abs(delta)/threshold > 2 ? "아주 많이" : Math.abs(delta)/threshold > 1.2 ? "많이" : "살짝";
+        feedbackF1El.innerHTML = Math.abs(deltaF1) < f1Threshold ? "<span style='color:green'>좋은 높이입니다!</span>" : `턱을 ${degree(deltaF1,f1Threshold)} <b style='color:var(--accent)'>${deltaF1 > f1Threshold ? '내려서' : '올려서'}</b> 입을 ${deltaF1 > f1Threshold ? '더' : '덜'} 벌리세요.`;
+        feedbackF2El.innerHTML = Math.abs(deltaF2) < f2Threshold ? "<span style='color:green'>좋은 위치입니다!</span>" : `혀를 ${degree(deltaF2,f2Threshold)} <b style='color:var(--accent)'>${deltaF2 > f2Threshold ? '뒤로' : '앞으로'}</b> 보내세요.`;
+    }
+    
+    // --- Audio, Spectrogram & Heatmap Logic ---
+    async function startRecording() {
+        if (userRole === 'teacher') return;
+        sessionPoints = [];
+        document.getElementById('heatmap-result-container').innerHTML = '';
+
+        if (!audioContext || audioContext.state === 'closed') {
+            audioContext = new (window.AudioContext || window.webkitAudioContext)({sampleRate: 48000});
+        }
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation:false, noiseSuppression:true, autoGainControl:false, channelCount:1 }});
+            micStream = stream;
+            mic  = audioContext.createMediaStreamSource(stream);
+            
+            // For sending data to server
+            scriptProcessor = audioContext.createScriptProcessor(4096, 1, 1);
+            scriptProcessor.onaudioprocess = (e) => {
+                if (socket && socket.readyState === WebSocket.OPEN && isRecording) {
+                    const inputData = e.inputBuffer.getChannelData(0);
+                    const wavBlob = createWavBlob(inputData, audioContext.sampleRate);
+                    socket.send(wavBlob);
+                }
+            };
+
+            // For spectrogram visualization
+            analyser = audioContext.createAnalyser();
+            analyser.fftSize = 512;
+            
+            mic.connect(scriptProcessor);
+            scriptProcessor.connect(audioContext.destination);
+            mic.connect(analyser);
+
+            isRecording = true;
+            controlButton.classList.add('recording');
+            drawSpectrogram();
+        } catch (err) { 
+            console.error("Error accessing microphone:", err);
+            alert("마이크에 접근할 수 없습니다. 권한을 확인해주세요.");
+        }
+    }
+    
+    function stopRecording() {
+        if (!isRecording) return;
+        if (spectrogramFrameId) cancelAnimationFrame(spectrogramFrameId);
+        if (micStream) micStream.getTracks().forEach(track => track.stop());
+        if (mic) mic.disconnect();
+        if (scriptProcessor) scriptProcessor.disconnect();
+
+        livePoint.style('display', 'none');
+        isRecording = false;
+        controlButton.classList.remove('recording');
+        resultsDiv.innerHTML = 'F1: - Hz, F2: - Hz';
+        feedbackF1El.innerHTML = "";
+        feedbackF2El.innerHTML = "";
+        emaF1 = 0; emaF2 = 0;
+        
+        const specCtx = spectrogramCanvas.getContext('2d');
+        specCtx.clearRect(0, 0, spectrogramCanvas.width, spectrogramCanvas.height);
+
+        if (userRole === 'student' && sessionPoints.length > 0) {
+            drawHeatmap();
+        }
+
+        // Reset thumbs-up feedback
+        clearTimeout(inTargetTimer);
+        document.getElementById('thumbs-up-feedback').style.display = 'none';
+        isInsideTarget = false;
+    }
+
+    function drawSpectrogram() {
+        if (!isRecording) return;
+        spectrogramFrameId = requestAnimationFrame(drawSpectrogram);
+        
+        const bufferLength = analyser.frequencyBinCount;
+        const dataArray = new Uint8Array(bufferLength);
+        analyser.getByteFrequencyData(dataArray);
+
+        const canvasCtx = spectrogramCanvas.getContext('2d');
+        const width = spectrogramCanvas.width;
+        const height = spectrogramCanvas.height;
+
+        const tempCanvas = document.createElement('canvas');
+        tempCanvas.width = width; tempCanvas.height = height;
+        const tempCtx = tempCanvas.getContext('2d');
+        tempCtx.drawImage(spectrogramCanvas, 0, 0, width, height);
+
+        canvasCtx.clearRect(0,0,width,height);
+        canvasCtx.drawImage(tempCanvas, -1, 0, width, height);
+
+        for (let i = 0; i < bufferLength; i++) {
+            const v = dataArray[i] / 255.0;
+            const y = height - (i / bufferLength) * height;
+            const color = `hsl(${240 - v * 240}, 100%, 50%)`;
+            canvasCtx.fillStyle = color;
+            canvasCtx.fillRect(width - 1, y, 1, 1);
+        }
+    }
+
+    function drawHeatmap() {
+        console.log('DEBUG: drawHeatmap() called.');
+        const resultContainer = document.getElementById('heatmap-result-container');
+
+        const oldWrapper = document.getElementById('heatmap-canvas-wrapper');
+        if (oldWrapper) {
+            oldWrapper.remove();
+        }
+
+        const wrapper = document.createElement('div');
+        wrapper.id = 'heatmap-canvas-wrapper';
+        resultContainer.appendChild(wrapper);
+
+        requestAnimationFrame(() => {
+            const wrapperWidth = wrapper.offsetWidth;
+            const wrapperHeight = wrapper.offsetHeight;
+
+            if (wrapperWidth === 0 || wrapperHeight === 0) {
+                console.error('Heatmap wrapper has zero dimensions. Aborting heatmap draw.');
+                return;
+            }
+
+            const heatmapInstance = h337.create({
+                container: wrapper,
+                radius: 20,
+                maxOpacity: .7,
+                minOpacity: 0,
+                blur: .90,
+            });
+
+            // Use the main chart's scales to create scales for the heatmap
+            const heatmap_xScale = d3.scaleLinear().domain(x.domain()).range([0, wrapperWidth]);
+            const heatmap_yScale = d3.scaleLinear().domain(y.domain()).range([wrapperHeight, 0]);
+
+            const heatmapData = sessionPoints.map(p => ({
+                x: Math.round(heatmap_xScale(p.f2)),
+                y: Math.round(heatmap_yScale(p.f1)),
+                value: p.value
+            }));
+
+            heatmapInstance.setData({
+                max: 15,
+                data: heatmapData
+            });
+            console.log('DEBUG: Heatmap data set within requestAnimationFrame.');
+        });
+    }
+
+    controlButton.addEventListener('click', () => { isRecording ? stopRecording() : startRecording(); });
+
+    liveModeBtn.addEventListener('click', () => setMode('live'));
+    practiceModeBtn.addEventListener('click', () => setMode('practice'));
+
+    function setMode(mode) {
+        if (userRole === 'teacher' && currentMode !== mode) {
+            currentMode = mode;
+            // Send mode update to students
+            if (socket && socket.readyState === WebSocket.OPEN) {
+                const command = { action: 'set_mode', mode: currentMode };
+                socket.send(JSON.stringify(command));
+            }
+            updateModeUI(); // Update teacher's own UI
+            resetStudentSettings(); // Reset student settings on mode change
+        }
+    }
+
+    function resetStudentSettings() {
+        selectedTargets = [];
+        renderTargets();
+        buildTargetSelector(); // To clear active pills
+        // Also clear feedback
+        feedbackF1El.innerHTML = "";
+        feedbackF2El.innerHTML = "";
+        if (userRole === 'teacher') {
+            document.getElementById('reset-vowel-btn').style.display = 'none';
+        }
+    }
+
+    function updateModeUI() {
+        const speakerTypeWrapper = document.getElementById('speakerType');
+        const targetVowelWrapper = document.getElementById('targetVowelWrapper');
+        const targetVowelLabel = document.getElementById('target-vowel-label');
+
+        // Update mode buttons active state
+        liveModeBtn.classList.toggle('active', currentMode === 'live');
+        practiceModeBtn.classList.toggle('active', currentMode === 'practice');
+
+        if (userRole === 'teacher') {
+            const studentListTitle = document.getElementById('student-list-title');
+            const resetButton = document.getElementById('reset-vowel-btn');
+            studentListTitle.style.textAlign = 'center'; // Always center-align the title
+            // Teacher UI
+            if (currentMode === 'live') {
+                studentListTitle.textContent = 'Ranking';
+                speakerTypeWrapper.style.pointerEvents = 'auto';
+                speakerTypeWrapper.style.opacity = '1';
+                targetVowelWrapper.style.pointerEvents = 'auto';
+                targetVowelWrapper.style.opacity = '1';
+                targetVowelLabel.textContent = '실전 모음 선택';
+                resetButton.style.display = selectedTargets.length === 1 ? 'inline-block' : 'none';
+            } else { // Practice Mode for teacher
+                studentListTitle.textContent = '참여 학생 목록';
+                speakerTypeWrapper.style.pointerEvents = 'none';
+                speakerTypeWrapper.style.opacity = '0.5';
+                targetVowelWrapper.style.pointerEvents = 'none';
+                targetVowelWrapper.style.opacity = '0.5';
+                targetVowelLabel.innerHTML = '연습 모드<br>(교사 비활성화)';
+                resetButton.style.display = 'none';
+            }
+        } else { // Student UI
+            if (currentMode === 'live') {
+                speakerTypeWrapper.style.pointerEvents = 'none';
+                speakerTypeWrapper.style.opacity = '0.5';
+                targetVowelWrapper.style.pointerEvents = 'none';
+                targetVowelWrapper.style.opacity = '0.5';
+            } else { // Practice Mode for student
+                speakerTypeWrapper.style.pointerEvents = 'auto';
+                speakerTypeWrapper.style.opacity = '1';
+                targetVowelWrapper.style.pointerEvents = 'auto';
+                targetVowelWrapper.style.opacity = '1';
+            }
+        }
+    }
+
+    function createWavBlob(pcmData, sampleRate) {
+        const header = new ArrayBuffer(44);
+        const view = new DataView(header);
+        const writeString = (view, offset, string) => { for (let i = 0; i < string.length; i++) { view.setUint8(offset + i, string.charCodeAt(i)); } };
+        writeString(view, 0, 'RIFF'); view.setUint32(4, 36 + pcmData.length * 2, true); writeString(view, 8, 'WAVE');
+        writeString(view, 12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+        view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true); view.setUint16(32, 2, true);
+        view.setUint16(34, 16, true); writeString(view, 36, 'data'); view.setUint32(40, pcmData.length * 2, true);
+        const pcm = new Int16Array(pcmData.length);
+        for (let i = 0; i < pcmData.length; i++) { let s = Math.max(-1, Math.min(1, pcmData[i])); pcm[i] = s < 0 ? s * 0x8000 : s * 0x7FFF; }
+        return new Blob([view, pcm], { type: 'audio/wav' });
+    }
+
+</script>
+</body>
+</html>

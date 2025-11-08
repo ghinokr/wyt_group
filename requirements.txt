@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+websockets
+praat-parselmouth
+jinja2
+numpy
+scipy
+gunicorn
+gspread
+google-auth-oauthlib
